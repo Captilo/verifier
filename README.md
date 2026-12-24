@@ -23,8 +23,10 @@ It reads three kinds of file:
 For each file:
 
 1. **The file itself.** One revision only, every object where the cross-reference table says it
-   is, and each page draws only what the Captilo app draws. A file saved again after it was
-   issued, or a page with something laid over the photo, does not pass.
+   is, and each page draws only what the Captilo app draws. A file with comments or other
+   changes added after it was issued, or a page with something laid over the photo, does not
+   pass. A file that Apple's PDF software (Preview, iOS) only saved again passes when nothing
+   it shows has changed, and the script says so.
 2. **The picture hash.** SHA-256 of the JPEG that the page draws.
 3. **The record hash.** SHA-256 of the embedded record (time, place, device, capture details),
    byte for byte.

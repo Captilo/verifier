@@ -145,6 +145,7 @@ DELIM = b"()<>[]{}/%"
 class Reader:
     def __init__(self, b, pos=0, end=None):
         self.b, self.p, self.end = b, pos, len(b) if end is None else end
+        self.refs = set()  # every object number a parsed value refers to
 
     def at(self, kw):
         if self.b[self.p:self.p + len(kw)] != kw:
@@ -286,6 +287,7 @@ class Reader:
                     self.skip()
                     if self.at(b"R"):
                         self.p += 1
+                        self.refs.add(int(text))
                         return Ref((int(text), gen))
                 self.p = back
                 return int(text)
@@ -329,9 +331,17 @@ def decoded(stream, budget, limit=MAX_STREAM):
 # The file: one revision, every object where the cross-reference says (F14, F24)
 # ---------------------------------------------------------------------------
 
+RESAVED = "resaved"
+
+
 def read_file(buf):
     """Returns (objects {num: value}, trailer, problem). problem: None, or a
-    (verdict, reason) tuple for a file that is not the one the app wrote."""
+    (verdict, reason) tuple for a file that is not the one the app wrote.
+    problem is RESAVED for a file Apple's PDF software saved again (Preview, iOS): one
+    clean classic cross-reference table, with the app's old cross-reference stream and
+    object streams copied along as dead objects. A classic table cannot point into an
+    object stream, so no viewer opens them. When nothing refers to them they are left
+    out here too, and every other check applies unchanged to the rest."""
     if not buf.startswith(b"%PDF-"):
         raise NotACertificate("not a PDF")
     r = Reader(buf)
@@ -412,7 +422,7 @@ def read_file(buf):
         top.append((num, gen, offset, val))
 
     budget = [0]
-    objects, duplicate = {}, False
+    objects, duplicate, duplicate_packed = {}, False, False
     xref_streams, obj_streams = [], []
     for num, gen, offset, val in top:
         if num in objects:
@@ -433,6 +443,8 @@ def read_file(buf):
                 if f == "FlateDecode":
                     inflate(val.raw, budget)
 
+    # What the top-level objects say, before anything packed is laid over it.
+    live = dict(objects)
     packed = {}
     for snum, s in obj_streams:
         body = decoded(s, budget)
@@ -448,7 +460,7 @@ def read_file(buf):
             heads.append((num, h.int()))
         for i, (num, off) in enumerate(heads):
             if num in objects or num in packed:
-                duplicate = True
+                duplicate_packed = True
             packed[num] = (snum, i)
             objects[num] = Reader(body, first + off).value()
 
@@ -456,13 +468,16 @@ def read_file(buf):
     trailer = tables[0][2] if tables else (xref_streams[0][2].d if xref_streams else None)
     if not sections or not startxrefs or not eofs:
         raise Unreadable("no cross-reference")
-    if (sections > 1 or trailers > (1 if tables else 0) or len(startxrefs) > 1 or eofs > 1
+    leftovers = [(num, s.d) for num, _, s in xref_streams] + [(num, s.d) for num, s in obj_streams]
+    resaved = (len(tables) == 1 and len(xref_streams) == 1
+               and not any(num in r.refs or "Prev" in d or "XRefStm" in d or "Encrypt" in d for num, d in leftovers))
+    if ((sections > 1 and not resaved) or trailers > (1 if tables else 0) or len(startxrefs) > 1 or eofs > 1
             or "Prev" in trailer or "XRefStm" in trailer):
         return objects, trailer, ("UNCHECKED", "edited_after_issue")
     if "Encrypt" in trailer:
         raise Unreadable("encrypted")
     altered = ("TAMPERED_CERTIFICATE", "file_structure")
-    if duplicate:
+    if duplicate or (duplicate_packed and not resaved):
         return objects, trailer, altered
 
     listed = {}
@@ -515,6 +530,10 @@ def read_file(buf):
             continue
         if listed.get(num) != ("at", offset, gen):
             return objects, trailer, altered
+    if resaved:
+        for num, _ in leftovers:
+            del live[num]
+        return live, trailer, RESAVED
     for num in packed:
         if num not in listed or listed[num][0] != "in":
             return objects, trailer, altered
@@ -2104,6 +2123,9 @@ def verify(pdf, rpc, registry, poppler, services=None, save_dir=None):
     buf = open(pdf, "rb").read()
     try:
         objects, trailer, file_problem = read_file(buf)
+        resaved = file_problem == RESAVED
+        if resaved:
+            file_problem = None
         doc = Doc(objects, trailer)
         root, pages = doc.pages()
         fields = form_fields(doc, root)
@@ -2213,7 +2235,8 @@ def verify(pdf, rpc, registry, poppler, services=None, save_dir=None):
         verdict = "MULTI_VERIFIED" if count == len(per) else "MULTI_PARTIAL" if count else "MULTI_NOT_VERIFIED"
         reason = None
     return {"verdict": verdict, "reason": reason, "proofCount": len(per), "verifiedCount": count,
-            "multi": kind == "MULTI_PROOF", "perProof": per, "pages": len(pages), "report": report_info}
+            "multi": kind == "MULTI_PROOF", "perProof": per, "pages": len(pages), "report": report_info,
+            "resaved": resaved}
 
 
 EXPLAIN = {
@@ -2303,6 +2326,8 @@ def main():
                 print(f"  token saved: {r['savedTo']} (recipe and openssl command in the .txt beside it)")
         if result["perProof"]:
             print(f"\n{result['verdict']}: {result['verifiedCount']} of {result['proofCount']} proof(s) verified.")
+        if result.get("resaved") and result["verdict"] in ("VERIFIED", "MULTI_VERIFIED"):
+            print("The file was saved again with another program; the pictures and the records are unchanged.")
         rep_info = result.get("report")
         if rep_info:
             # Named as a Captilo report with its template, and what the check shows
