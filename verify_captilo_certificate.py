@@ -68,6 +68,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zlib
 from datetime import datetime, timezone
@@ -2111,9 +2112,14 @@ def check_proof(p, rpc, registry):
 
 # ---------------------------------------------------------------------------
 
-def printed_text(pdf, poppler):
-    exe = os.path.join(poppler, "pdftotext") if poppler else "pdftotext"
-    out = subprocess.run([exe, "-raw", "-enc", "UTF-8", pdf, "-"], check=True, capture_output=True).stdout
+def printed_text(buf, poppler):
+    """The text of the bytes that are checked. pdftotext gets them under a plain name: on Windows
+    it cannot open some names, such as an accented letter as an iPhone writes it."""
+    exe = os.path.join(os.path.abspath(poppler), "pdftotext") if poppler else "pdftotext"
+    with tempfile.TemporaryDirectory() as folder:
+        with open(os.path.join(folder, "check.pdf"), "wb") as f:
+            f.write(buf)
+        out = subprocess.run([exe, "-raw", "-enc", "UTF-8", "check.pdf", "-"], check=True, capture_output=True, cwd=folder).stdout
     return out.decode("utf-8", errors="replace")
 
 
@@ -2204,7 +2210,7 @@ def verify(pdf, rpc, registry, poppler, services=None, save_dir=None):
     elif s:
         problem = ("UNCHECKED", "edited_after_issue")
     elif has_record:
-        printed = re.sub(r"\s+", "", printed_text(pdf, poppler))
+        printed = re.sub(r"\s+", "", printed_text(buf, poppler))
         if len(printed) > 50 and not all(re.sub(r"\s+", "", p["metaCanon"]) in printed for p in proofs if p["metaCanon"]):
             problem = ("TAMPERED_CERTIFICATE", "printed_record_mismatch")
     if problem:
