@@ -1966,11 +1966,11 @@ def timestamp_line(e, offline):
         covers = "Covers the photo and its record." if e["coverage"] == "photo+record" else "Covers the photo only."
         return f"eIDAS timestamp checked: {when}, {name}{', qualified' if e['qualified'] else ''}. {covers}"
     if r == "TST_ABSENT":
-        return "No eIDAS timestamp in this certificate."
+        return "No eIDAS timestamp in this file."
     if r == "TST_INVALID":
         # The public page only logs the reason (VERIFICATION_RULES.md 8.4). This script is a
         # local tool for experts, so it prints it.
-        return f"The eIDAS timestamp in this certificate does not check out. (reason: {e['reason']})"
+        return f"The eIDAS timestamp in this file does not check out. (reason: {e['reason']})"
     if r == "TST_UNKNOWN_TSA":
         return "Timestamp from a service not on Captilo's list; not checked."
     return "Timestamp not checked: the proof is not verified."
