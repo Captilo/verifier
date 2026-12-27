@@ -99,8 +99,8 @@ The timestamp line reads one of:
 | Line | Meaning |
 |---|---|
 | `eIDAS timestamp checked: <time>, <service>, qualified` | the token is signed by a listed service and covers this proof. "Qualified" appears only inside the service's qualified period and when the token carries the service's own qualified statement. It then says whether the token covers the photo and its record, or the photo only |
-| `No eIDAS timestamp in this certificate` | the file carries no token (certificates made before the app wrote it into the file, or the service did not answer at capture). Not a fault |
-| `The eIDAS timestamp in this certificate does not check out` | a token is there but fails, with the reason. The Sonic verdict above it still stands |
+| `No eIDAS timestamp in this file` | the file carries no token (certificates made before the app wrote it into the file, or the service did not answer at capture). Not a fault |
+| `The eIDAS timestamp in this file does not check out` | a token is there but fails, with the reason. The Sonic verdict above it still stands |
 | `Timestamp from a service not on Captilo's list; not checked` | the token is signed by a service the script does not list |
 | `Timestamp not checked: the proof is not verified` | the script looks at a token only after the chain verified the proof |
 
